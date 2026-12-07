@@ -8,3 +8,7 @@
 
 # Local application configuration
 **/application.properties
+
+# Documentation
+docs/
+documentation/
