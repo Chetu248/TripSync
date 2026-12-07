@@ -26,7 +26,7 @@ export const InvitationAcceptPage = () => {
     mutationFn: () => invitationService.acceptInvitation(Number(tripId), token.trim()),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['trips'] });
-      toast.success(`Joined "${data.tripTitle}"!`);
+      toast.success('Invitation accepted! Redirecting to trip...');
       navigate(`/trips/${data.tripId}`, { replace: true });
     },
   });

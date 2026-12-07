@@ -8,6 +8,7 @@ import { TripsListPage } from '@/features/trips/TripsListPage';
 import { TripDetailPage } from '@/features/trips/TripDetailPage';
 import { ProfilePage } from '@/features/profile/ProfilePage';
 import { AdminPage } from '@/features/admin/AdminPage';
+import { InvitationAcceptPage } from '@/features/invitations/InvitationAcceptPage';
 import { Navigate } from 'react-router-dom';
 
 export const router = createBrowserRouter([
@@ -33,6 +34,7 @@ export const router = createBrowserRouter([
           { path: '/dashboard', element: <DashboardPage /> },
           { path: '/trips', element: <TripsListPage /> },
           { path: '/trips/:tripId', element: <TripDetailPage /> },
+          { path: '/invitations/accept', element: <InvitationAcceptPage /> },
           { path: '/profile', element: <ProfilePage /> },
         ],
       },
