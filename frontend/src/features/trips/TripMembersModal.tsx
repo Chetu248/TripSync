@@ -8,11 +8,12 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Badge } from '@/components/ui/Badge';
+import { Avatar } from '@/components/ui/Avatar';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { ErrorAlert } from '@/components/ui/ErrorAlert';
 import { formatDate } from '@/lib/formatters';
 import { extractErrorMessage } from '@/lib/api-client';
-import { Mail, Trash2, UserPlus } from 'lucide-react';
+import { Mail, RefreshCw, Trash2, UserPlus, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 
 export interface TripMembersModalProps {
@@ -33,22 +34,23 @@ export const TripMembersModal = ({
 }: TripMembersModalProps) => {
   const queryClient = useQueryClient();
 
-  // Invite form state
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<TripMemberRole>('EDITOR');
   const [inviteError, setInviteError] = useState<string | null>(null);
-
-  // Remove confirmation state
   const [removingUserId, setRemovingUserId] = useState<number | null>(null);
 
-  // Fetch members
   const { data: members = [], isLoading: membersLoading } = useQuery({
     queryKey: ['trip-members', trip.id],
     queryFn: () => tripService.getMembers(trip.id),
     enabled: isOpen,
   });
 
-  // Invite mutation
+  const invitationsQuery = useQuery({
+    queryKey: ['trip-invitations', trip.id],
+    queryFn: () => invitationService.listInvitations(trip.id),
+    enabled: isOpen && isOwner,
+  });
+
   const inviteMutation = useMutation({
     mutationFn: () =>
       invitationService.inviteMember(trip.id, {
@@ -56,16 +58,50 @@ export const TripMembersModal = ({
         role: inviteRole,
       }),
     onSuccess: (data) => {
-      toast.success(`Invitation sent to ${data.inviteeEmail}!`);
+      queryClient.invalidateQueries({ queryKey: ['trip-invitations', trip.id] });
       setInviteEmail('');
       setInviteError(null);
+      if (data.emailDeliveryStatus === 'SENT') {
+        toast.success(`Invitation email sent to ${data.inviteeEmail}!`);
+      } else if (data.emailDeliveryStatus === 'NOT_CONFIGURED') {
+        toast.warning(
+          `Invitation created for ${data.inviteeEmail}, but email delivery is not configured (set RESEND_API_KEY).`
+        );
+      } else {
+        toast.error(
+          `Invitation saved, but email failed to send: ${data.emailError || 'Provider error'}. You can retry below.`
+        );
+      }
     },
     onError: (err) => {
       setInviteError(extractErrorMessage(err));
     },
   });
 
-  // Role update mutation
+  const resendMutation = useMutation({
+    mutationFn: (invitationId: number) =>
+      invitationService.resendInvitation(trip.id, invitationId),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['trip-invitations', trip.id] });
+      if (data.emailDeliveryStatus === 'SENT') {
+        toast.success(`Invitation email resent to ${data.inviteeEmail}.`);
+      } else {
+        toast.error(data.emailError || 'Email provider is not configured or delivery failed.');
+      }
+    },
+    onError: (err) => toast.error(extractErrorMessage(err)),
+  });
+
+  const revokeMutation = useMutation({
+    mutationFn: (invitationId: number) =>
+      invitationService.revokeInvitation(trip.id, invitationId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['trip-invitations', trip.id] });
+      toast.success('Invitation revoked.');
+    },
+    onError: (err) => toast.error(extractErrorMessage(err)),
+  });
+
   const roleMutation = useMutation({
     mutationFn: ({ userId, role }: { userId: number; role: TripMemberRole }) =>
       tripService.updateMemberRole(trip.id, userId, role),
@@ -73,12 +109,9 @@ export const TripMembersModal = ({
       queryClient.invalidateQueries({ queryKey: ['trip-members', trip.id] });
       toast.success('Member role updated!');
     },
-    onError: (err) => {
-      toast.error(extractErrorMessage(err));
-    },
+    onError: (err) => toast.error(extractErrorMessage(err)),
   });
 
-  // Remove member mutation
   const removeMutation = useMutation({
     mutationFn: (userId: number) => tripService.removeMember(trip.id, userId),
     onSuccess: () => {
@@ -114,17 +147,18 @@ export const TripMembersModal = ({
     }
   };
 
+  const invitations = invitationsQuery.data || [];
+
   return (
     <>
       <Modal
         isOpen={isOpen}
         onClose={onClose}
-        title="Trip Members & Collaborators"
-        description="Manage traveler permissions and invite new members to join."
+        title="Trip Members & Invitations"
+        description="Manage traveler permissions, send email invites, and track delivery status."
         maxWidth="lg"
       >
         <div className="space-y-6">
-          {/* Invite Section (available to trip owner) */}
           {isOwner && (
             <div className="p-4 rounded-xl bg-sand-100 border border-navy-100">
               <h4 className="text-xs font-bold uppercase tracking-wider text-navy-800 mb-3 flex items-center gap-1.5">
@@ -172,7 +206,7 @@ export const TripMembersModal = ({
             </div>
           )}
 
-          {/* Members List */}
+          {/* Current Members */}
           <div>
             <h4 className="text-xs font-bold uppercase tracking-wider text-navy-700 mb-3">
               Current Members ({members.length})
@@ -195,16 +229,18 @@ export const TripMembersModal = ({
                       className="p-3.5 flex items-center justify-between gap-3 hover:bg-sand-50/50 transition-colors"
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-full bg-sand-200 text-navy-800 flex items-center justify-center font-bold text-xs shrink-0">
-                          {member.fullName.charAt(0).toUpperCase()}
-                        </div>
+                        <Avatar name={member.fullName} src={member.avatarUrl} size="md" />
                         <div className="min-w-0">
                           <p className="text-sm font-bold text-navy-900 truncate">
-                            {member.fullName} {isSelf && <span className="text-xs font-normal text-navy-500">(You)</span>}
+                            {member.fullName}{' '}
+                            {isSelf && (
+                              <span className="text-xs font-normal text-navy-500">(You)</span>
+                            )}
                           </p>
                           <p className="text-xs text-navy-500 truncate">{member.email}</p>
                           <p className="text-[10px] text-navy-400 mt-0.5">
                             Joined {formatDate(member.joinedAt)}
+                            {member.upiId ? ` · UPI ready` : ''}
                           </p>
                         </div>
                       </div>
@@ -236,9 +272,7 @@ export const TripMembersModal = ({
                             </button>
                           </div>
                         ) : (
-                          <Badge variant={getRoleBadgeVariant(member.role)}>
-                            {member.role}
-                          </Badge>
+                          <Badge variant={getRoleBadgeVariant(member.role)}>{member.role}</Badge>
                         )}
                       </div>
                     </div>
@@ -247,10 +281,89 @@ export const TripMembersModal = ({
               </div>
             )}
           </div>
+
+          {/* Sent Invitations (Owner view) */}
+          {isOwner && invitations.length > 0 && (
+            <div>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-navy-700 mb-3">
+                Invitations ({invitations.length})
+              </h4>
+              <div className="divide-y divide-navy-100 border border-navy-100 rounded-xl overflow-hidden bg-white">
+                {invitations.map((inv) => (
+                  <div
+                    key={inv.invitationId}
+                    className="p-3.5 flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-navy-900 truncate">
+                        {inv.inviteeEmail}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                        <Badge
+                          variant={
+                            inv.status === 'ACCEPTED'
+                              ? 'emerald'
+                              : inv.status === 'PENDING'
+                              ? 'teal'
+                              : 'navy'
+                          }
+                          size="sm"
+                        >
+                          {inv.status}
+                        </Badge>
+                        {inv.emailDeliveryStatus && (
+                          <Badge
+                            variant={
+                              inv.emailDeliveryStatus === 'SENT'
+                                ? 'emerald'
+                                : inv.emailDeliveryStatus === 'FAILED'
+                                ? 'rose'
+                                : 'coral'
+                            }
+                            size="sm"
+                          >
+                            Email: {inv.emailDeliveryStatus.replace('_', ' ')}
+                          </Badge>
+                        )}
+                        <span className="text-[11px] text-navy-400">
+                          {inv.proposedRole} · expires {formatDate(inv.expiresAt)}
+                        </span>
+                      </div>
+                      {inv.emailError && (
+                        <p className="text-[11px] text-rose-600 mt-1">{inv.emailError}</p>
+                      )}
+                    </div>
+
+                    {inv.status === 'PENDING' && (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+                          isLoading={resendMutation.isPending}
+                          onClick={() => resendMutation.mutate(inv.invitationId)}
+                        >
+                          Resend
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          leftIcon={<XCircle className="w-3.5 h-3.5 text-rose-600" />}
+                          isLoading={revokeMutation.isPending}
+                          onClick={() => revokeMutation.mutate(inv.invitationId)}
+                        >
+                          Revoke
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </Modal>
 
-      {/* Remove Confirmation Dialog */}
       <ConfirmDialog
         isOpen={removingUserId !== null}
         onClose={() => setRemovingUserId(null)}

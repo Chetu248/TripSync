@@ -2,25 +2,23 @@
 
 ## 1. Project Overview
 
-TripSync is a full-stack trip planning and management application. Travelers can organize trips, collaborate with members, plan daily itineraries, view shared expense balances, and manage trip documents. The project contains a React frontend and a Spring Boot REST API backed by MySQL.
+TripSync is a full-stack group trip planning and expense-settlement application. Travelers can organize trips, collaborate with members, send real email invitations, plan daily itineraries, split shared expenses, pay via UPI deep links, confirm cash/manual settlements with a full audit trail, manage trip documents, and stay updated via a persistent in-app notification center. The project contains a React + TypeScript frontend and a Spring Boot REST API backed by MySQL.
 
 ## 2. Key Features
 
-- Account registration, JWT login, and password changes
-- Trip dashboard, trip creation, editing, and deletion
-- Trip member management and email invitations
-- Daily itineraries and activity display
-- Shared expense balances
-- Trip document upload, download, and deletion
-- In-app notifications
-- Admin user management
+- **Authentication:** Email/password registration & JWT login, **Google OAuth (Google Identity Services)** with safe server-side token verification and email-based account linking, profile & password management.
+- **Trip Planning:** Trip dashboard, creation, editing, deletion, member role management (`OWNER`, `EDITOR`, `VIEWER`), daily itineraries, and activities.
+- **Trip Invitations:** Secure hashed single-use token links with expiry, branded HTML + plain-text emails via **Resend**, delivery status tracking (`SENT`, `FAILED`, `NOT_CONFIGURED`), owner resend (with cooldown) & revoke actions, and a public preview screen so logged-out invitees can sign in or register and seamlessly continue accepting.
+- **Group Expense Splitting & Settlements:** Shared expenses (INR `₹`) with full split breakdown, accurate net balances calculated strictly from recorded expenses and **`SETTLED` (receiver-confirmed)** settlements, greedy **debt simplification** (`You owe` / `Owes you` / group transfers), **UPI payment deep links** with copyable fallback, explicit settlement state machine (`PENDING`, `AWAITING_CONFIRMATION`, `SETTLED`, `DISPUTED`, `CANCELLED`), receiver confirmation/dispute flow, and expandable audit trail history.
+- **In-App Notification Center:** Persistent database-backed notifications for invitations, shared expenses, and settlement lifecycle events with unread badge, dropdown panel, full `/notifications` page, mark read / mark all read, and click-to-navigate to the exact trip & tab.
+- **Documents & Admin:** Trip document upload/download/deletion and admin user management.
 
 ## 3. Technologies Used
 
 **Frontend**
 - React 18, TypeScript, Vite
 - Tailwind CSS
-- React Router
+- React Router 7
 - Axios and TanStack Query
 - React Hook Form and Zod
 - Zustand, Lucide React, date-fns, Sonner
@@ -28,10 +26,10 @@ TripSync is a full-stack trip planning and management application. Travelers can
 **Backend**
 - Java 23 and Spring Boot 4.1.2
 - Spring MVC, Spring Security, Spring Data JPA, Bean Validation
-- JWT (JJWT)
+- JWT (JJWT) + Google ID token verification
 - MySQL and Flyway
 - SpringDoc OpenAPI
-- Resend API for invitation emails
+- Resend API for HTML + plain-text invitation emails
 
 ## 4. Project Architecture
 
@@ -40,14 +38,12 @@ Browser
   └── React/Vite frontend (localhost:5173)
         └── Vite proxy for /api, /auth, /actuator
               └── Spring Boot REST API (localhost:8080)
-                    ├── JWT bearer authentication
-                    ├── feature-based services and repositories
-                    ├── MySQL persistence
+                    ├── JWT bearer authentication & Google OAuth verification
+                    ├── domain-based services and repositories
+                    ├── MySQL persistence (with optimistic locking on settlements)
                     ├── local document storage
                     └── Resend invitation email integration
 ```
-
-The frontend keeps API requests in service modules and uses TanStack Query for server state. The backend is organized by domain (trips, users, itinerary, expenses, documents, invitations, notifications, and settlements). JWTs are sent using `Authorization: Bearer <token>`. There is no backend refresh-token or logout endpoint.
 
 ## 5. Folder Structure
 
@@ -55,160 +51,143 @@ The frontend keeps API requests in service modules and uses TanStack Query for s
 TripSync/
 ├── README.md
 ├── frontend/
+│   ├── .env.example
 │   ├── src/
 │   │   ├── app/             # Router, guards, providers
-│   │   ├── components/      # Shared layout and UI components
-│   │   ├── features/        # Auth, dashboard, trips, profile, admin
-│   │   ├── lib/             # API client, query client, utilities
+│   │   ├── components/      # Layout (Navbar, Sidebar, NotificationDropdown) & UI kit
+│   │   ├── features/        # Auth, dashboard, trips, expenses/UPI/settlements,
+│   │   │                    # invitations, notifications, profile, admin
+│   │   ├── lib/             # API client, formatters (INR & UPI link builder), utilities
 │   │   ├── services/        # Typed backend API calls
 │   │   ├── store/           # Client auth state
 │   │   └── types/           # API contracts
-│   ├── docs/                 # API inventory and test matrix
-│   ├── package.json
-│   └── vite.config.ts
+│   └── package.json
 └── tripsync-backend/
+    ├── .env.example
     ├── pom.xml
-    └── src/
-        ├── main/java/com/tripsync/tripsync_backend/
-        │   ├── auth/
-        │   ├── common/
-        │   ├── config/
-        │   ├── document/
-        │   ├── expense/
-        │   ├── invitation/
-        │   ├── itinerary/
-        │   ├── notification/
-        │   ├── settlement/
-        │   ├── trip/
-        │   └── user/
-        └── main/resources/application.properties
+    └── src/main/java/com/tripsync/tripsync_backend/
+        ├── auth/            # JWT + Google OAuth verification & /auth/config
+        ├── common/          # BaseEntity, error handling
+        ├── config/          # OpenAPI, cache, admin bootstrap
+        ├── document/        # Trip documents
+        ├── expense/         # Expenses, splits, BalanceService & debt simplification
+        ├── invitation/      # Secure token invites, preview, resend/revoke, Resend email
+        ├── itinerary/       # Daily itineraries & activities
+        ├── notification/    # Persistent notifications & unread counts
+        ├── settlement/      # Settlement state machine & SettlementEvent audit trail
+        ├── trip/            # Trips & members (with avatarUrl & upiId)
+        └── user/            # Users & /api/users/me profile/UPI endpoints
 ```
 
 ## 6. Prerequisites
 
 - Node.js 18 or newer and npm
-- Java 23 (as configured in the Maven project)
+- Java 23
 - MySQL server
-- Network access to download Maven/npm dependencies on first build
-- Optional: a Resend API key and verified sender address for invitation emails
-
-Docker and Docker Compose are not required.
+- Optional (for real integrations):
+  - Google Cloud OAuth 2.0 Web Client ID (for Google Sign-In)
+  - Resend API key & verified sender address (for real invitation email delivery)
 
 ## 7. Installation and Setup
 
 ### Configure MySQL
 
-Create a database, for example:
-
 ```sql
 CREATE DATABASE tripsync CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 ```
 
-Configure the backend environment variables listed in the next section. The backend configuration uses `spring.jpa.hibernate.ddl-auto=update` by default. Flyway is enabled, with migrations expected under `tripsync-backend/src/main/resources/db/migration`.
+Hibernate uses `spring.jpa.hibernate.ddl-auto=update` by default to add new columns and tables (`settlement_events`, notification columns, invitation delivery fields, user OAuth/UPI fields) without deleting existing data.
 
 ### Install frontend dependencies
 
 ```powershell
-cd "C:\path\to\TripSync\frontend"
+cd frontend
 npm install
 ```
 
-Replace `C:\path\to\TripSync` with the actual location of this project.
-
 ## 8. Environment Variables
 
-The backend reads these variables from its environment; defaults are defined in `tripsync-backend/src/main/resources/application.properties`.
+See `tripsync-backend/.env.example` and `frontend/.env.example`. Never commit real credentials or secrets.
 
-| Variable | Purpose | Default / required |
-|---|---|---|
-| `SERVER_PORT` | Backend HTTP port | `8080` |
-| `MYSQL_URL` | Full JDBC URL; overrides the host/database composition | Optional |
-| `MYSQL_HOST` | MySQL hostname | `localhost` |
-| `MYSQL_PORT` | MySQL port | `3306` |
-| `MYSQL_DATABASE` | Database name | `tripsync` |
-| `MYSQL_USERNAME` | Database user | `root` |
-| `MYSQL_PASSWORD` | Database password | Set to your local MySQL password |
-| `APP_JWT_SECRET` | Base64-encoded JWT signing secret | Replace the development default; at least 32 decoded bytes |
-| `APP_JWT_EXPIRATION_MS` | Access-token expiry in milliseconds | `86400000` (24 hours) |
-| `FLYWAY_ENABLED` | Enable Flyway | `true` |
-| `JPA_DDL_AUTO` | Hibernate schema mode | `update` |
-| `APP_INVITATION_BASE_URL` | Frontend URL placed in invitation emails | `http://localhost:5173` |
-| `APP_INVITATION_EXPIRATION_HOURS` | Invitation lifetime | `48` |
-| `RESEND_API_KEY` | Resend API key for email delivery | Optional for boot; required to send invitations |
-| `RESEND_FROM_EMAIL` | Sender email address | `onboarding@resend.dev` |
-| `APP_DOCUMENT_STORAGE_DIR` | Local document storage directory | `uploads/documents` |
-| `APP_DOCUMENT_MAX_SIZE_BYTES` | Maximum uploaded file size | `10485760` (10 MiB) |
-| `APP_DOCUMENT_REQUEST_MAX_SIZE_BYTES` | Maximum multipart request size | `10485760` |
-| `APP_ADMIN_BOOTSTRAP_ENABLED` | Enable initial admin creation | `false` |
-| `APP_ADMIN_EMAIL` | Initial admin email | Required when bootstrap is enabled |
-| `APP_ADMIN_PASSWORD` | Initial admin password | Required when bootstrap is enabled |
-| `APP_ADMIN_FULL_NAME` | Initial admin display name | `TripSync Admin` |
+| Variable | Side | Purpose | Default / required |
+|---|---|---|---|
+| `SERVER_PORT` | Backend | HTTP port | `8080` |
+| `MYSQL_HOST` / `MYSQL_PORT` / `MYSQL_DATABASE` | Backend | MySQL connection | `localhost` / `3306` / `tripsync` |
+| `MYSQL_USERNAME` / `MYSQL_PASSWORD` | Backend | MySQL credentials | `root` / set locally |
+| `APP_JWT_SECRET` | Backend | Base64 JWT secret (min 32 decoded bytes) | Replace dev default |
+| `APP_JWT_EXPIRATION_MS` | Backend | JWT expiry in ms | `86400000` (24h) |
+| `GOOGLE_CLIENT_ID` | Backend | Google OAuth 2.0 Web Client ID for ID token audience verification | Optional (disables Google Sign-In if blank) |
+| `APP_INVITATION_BASE_URL` | Backend | Frontend base URL used in email invite links | `http://localhost:5173` |
+| `APP_INVITATION_EXPIRATION_HOURS` | Backend | Invitation expiry window | `48` |
+| `RESEND_API_KEY` | Backend | Resend API key for sending real invite emails | Optional (marks invites `NOT_CONFIGURED` if blank) |
+| `RESEND_FROM_EMAIL` | Backend | Verified sender email address in Resend | `onboarding@resend.dev` |
+| `APP_DOCUMENT_STORAGE_DIR` | Backend | Local document upload directory | `uploads/documents` |
+| `APP_DOCUMENT_MAX_SIZE_BYTES` | Backend | Max upload size | `10485760` (10 MiB) |
+| `VITE_API_BASE_URL` | Frontend | Empty uses Vite proxy to `:8080` | Empty |
+| `VITE_GOOGLE_CLIENT_ID` | Frontend | Optional override (also fetched from `/auth/config`) | Empty |
 
-Generate a random Base64 JWT secret in PowerShell:
+### Setting up Google OAuth (Google Sign-In)
 
-```powershell
-$secretBytes = [byte[]](1..32 | ForEach-Object { Get-Random -Maximum 256 })
-[Convert]::ToBase64String($secretBytes)
-```
+1. Open Google Cloud Console → **APIs & Services** → **Credentials**.
+2. Create an **OAuth 2.0 Client ID** of type **Web application**.
+3. Under **Authorized JavaScript origins**, add:
+   - `http://localhost:5173` (and your production frontend origin).
+4. Set the generated Client ID as `GOOGLE_CLIENT_ID` on the backend (and optionally `VITE_GOOGLE_CLIENT_ID` on the frontend).
+5. Restart the backend and frontend. The **Continue with Google** button activates automatically and verifies ID tokens server-side against Google before issuing a TripSync JWT.
 
-Do not use the example default signing secret outside local development, and do not commit real passwords, API keys, or signing secrets.
+### Setting up Resend Invitation Emails
 
-PowerShell environment variables are set for the current terminal session. Example:
+1. Create an account at [resend.com](https://resend.com) and generate an API key.
+2. Verify your sender domain (or use `onboarding@resend.dev` for testing to your own Resend account email).
+3. Set `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, and `APP_INVITATION_BASE_URL` in your backend environment.
+4. If `RESEND_API_KEY` is blank, TripSync honestly marks invitation emails as `NOT_CONFIGURED` instead of pretending an email was sent.
 
-```powershell
-$env:MYSQL_PASSWORD = "your-local-mysql-password"
-$env:APP_JWT_SECRET = "paste-your-generated-base64-secret"
-```
+### UPI Payments & Settlement Safety
 
-For frontend development, `VITE_API_BASE_URL` is empty by default so Vite proxies requests to `http://localhost:8080`. Set it only if you need to call the backend directly, for example `VITE_API_BASE_URL=http://localhost:8080`. Direct browser requests are allowed by the backend CORS configuration for `http://localhost:5173` and `http://127.0.0.1:5173`.
+- Users can save their UPI ID (e.g. `name@okicici`) in **Profile & UPI**.
+- Clicking **Pay via UPI** opens a standard `upi://pay?pa=...&pn=...&am=...&cu=INR&tn=...` deep link with a desktop copy fallback.
+- Opening a UPI link **never** automatically marks a payment as settled. The payer must click **I have paid** (`AWAITING_CONFIRMATION`), and the receiver must click **Confirm received** to move it to `SETTLED` and update trip balances.
 
 ## 9. How to Run the Project
-
-Open two PowerShell terminals.
 
 **Terminal 1 — backend**
 
 ```powershell
-cd "C:\path\to\TripSync\tripsync-backend"
+cd tripsync-backend
 $env:MYSQL_PASSWORD = "your-local-mysql-password"
 $env:APP_JWT_SECRET = "your-generated-base64-secret"
+# Optional:
+# $env:GOOGLE_CLIENT_ID = "your-google-client-id.apps.googleusercontent.com"
+# $env:RESEND_API_KEY = "re_xxxxxxxxx"
 .\mvnw.cmd spring-boot:run
 ```
 
 **Terminal 2 — frontend**
 
 ```powershell
-cd "C:\path\to\TripSync\frontend"
+cd frontend
 npm run dev
 ```
 
-Open `http://localhost:5173`. The backend runs at `http://localhost:8080`.
+Open `http://localhost:5173`. Swagger UI is at `http://localhost:8080/swagger-ui.html`.
 
-Useful frontend commands:
+### Build & Lint Commands
 
 ```powershell
-npm run build
+# Frontend type-check & production build
+cd frontend
 npm run lint
-npm run preview
-```
+npm run build
 
-Backend tests can be run with:
-
-```powershell
-cd "C:\path\to\TripSync\tripsync-backend"
+# Backend compile & tests
+cd tripsync-backend
+.\mvnw.cmd test-compile
 .\mvnw.cmd test
 ```
 
-Swagger UI is available at `http://localhost:8080/swagger-ui.html`; health is at `http://localhost:8080/actuator/health`.
-
 ## 10. Troubleshooting
 
-- **Backend cannot connect to MySQL:** Confirm MySQL is running, the `tripsync` database exists, and `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USERNAME`, and `MYSQL_PASSWORD` are correct.
-- **JWT startup error:** Set `APP_JWT_SECRET` to Base64-encoded data containing at least 32 bytes before starting the backend.
-- **Backend starts but login fails:** Register an account through the frontend or enable admin bootstrap with valid `APP_ADMIN_EMAIL` and `APP_ADMIN_PASSWORD`.
-- **Invitation requests fail to send email:** Configure a valid `RESEND_API_KEY` and sender email accepted by Resend. The API key is optional for startup but invitations invoke email delivery.
-- **Frontend reports network errors:** Start the backend on port `8080`. If you change its port, update the proxy target in `frontend/vite.config.ts` or configure `VITE_API_BASE_URL`.
-- **CORS errors:** Use the Vite proxy by leaving `VITE_API_BASE_URL` empty, or access the frontend through one of the configured local origins.
-- **Document upload fails:** Check the configured size limits and ensure the backend process can write to `APP_DOCUMENT_STORAGE_DIR`.
-- **Port already in use:** Change `SERVER_PORT` for the backend or the Vite `server.port` in `frontend/vite.config.ts`.
-- **Maven/npm dependency download fails:** Check network access and retry the relevant Maven or npm command. Some private Maven repository metadata may log authorization warnings; investigate further if required artifacts cannot be downloaded.
+- **Google Sign-In button disabled:** Set `GOOGLE_CLIENT_ID` on the backend and restart. Check that `http://localhost:5173` is listed in Authorized JavaScript origins.
+- **Invitation email shows `NOT_CONFIGURED` or `FAILED`:** Configure a valid `RESEND_API_KEY` and verified `RESEND_FROM_EMAIL`, then use **Resend** in the trip's Members modal.
+- **MySQL connection errors:** Verify MySQL is running, database `tripsync` exists, and credentials match.
+- **Balances don't change after marking paid:** By design, only `SETTLED` (receiver-confirmed) payments affect balances. Ask the receiver to click **Confirm received** in the trip's Expenses tab or notification link.

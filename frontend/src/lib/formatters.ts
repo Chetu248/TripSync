@@ -43,15 +43,31 @@ export function formatTime(timeString?: string | null): string {
 }
 
 export function formatCurrency(amount: number | string | null | undefined): string {
-  if (amount === null || amount === undefined) return '$0.00';
+  if (amount === null || amount === undefined) return '₹0.00';
   const num = typeof amount === 'string' ? parseFloat(amount) : amount;
-  if (isNaN(num)) return '$0.00';
-  return new Intl.NumberFormat('en-US', {
+  if (isNaN(num)) return '₹0.00';
+  return new Intl.NumberFormat('en-IN', {
     style: 'currency',
-    currency: 'USD',
+    currency: 'INR',
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(num);
+}
+
+export function buildUpiLink(params: {
+  upiId: string;
+  name: string;
+  amount: number;
+  note?: string;
+}): string {
+  const query = new URLSearchParams({
+    pa: params.upiId.trim(),
+    pn: params.name.trim(),
+    am: params.amount.toFixed(2),
+    cu: 'INR',
+    tn: (params.note || 'TripSync settlement').slice(0, 80),
+  });
+  return `upi://pay?${query.toString()}`;
 }
 
 export function formatFileSize(bytes?: number | null): string {

@@ -1,22 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
-  ArrowRightLeft,
   CalendarDays,
   FileText,
   Pencil,
   Plus,
-  Receipt,
   Trash2,
   Upload,
   UserPlus,
-  Wallet,
 } from 'lucide-react';
 import { tripService } from '@/services/trip.service';
 import { itineraryService } from '@/services/itinerary.service';
-import { expenseService } from '@/services/expense.service';
 import { documentService } from '@/services/document.service';
 import { useAuthStore } from '@/store/authStore';
 import { ActivityResponse } from '@/types/itinerary.types';
@@ -25,7 +21,7 @@ import { TripMembersModal } from './TripMembersModal';
 import { AddItineraryModal } from '@/features/itinerary/AddItineraryModal';
 import { AddActivityModal } from '@/features/itinerary/AddActivityModal';
 import { AddExpenseModal } from '@/features/expenses/AddExpenseModal';
-import { AddSettlementModal } from '@/features/expenses/AddSettlementModal';
+import { TripExpensesPanel } from '@/features/expenses/TripExpensesPanel';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -43,13 +39,18 @@ import { toast } from 'sonner';
 
 export const TripDetailPage = () => {
   const { tripId } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const id = Number(tripId);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user, updateUser } = useAuthStore();
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const [tab, setTab] = useState<'itinerary' | 'expenses' | 'documents'>('itinerary');
+  const tabParam = searchParams.get('tab');
+  const initialTab: 'itinerary' | 'expenses' | 'documents' =
+    tabParam === 'expenses' || tabParam === 'documents' ? tabParam : 'itinerary';
+
+  const [tab, setTab] = useState<'itinerary' | 'expenses' | 'documents'>(initialTab);
   const [editOpen, setEditOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
   const [itineraryOpen, setItineraryOpen] = useState(false);
@@ -65,7 +66,17 @@ export const TripDetailPage = () => {
     activityId: number;
   } | null>(null);
   const [expenseOpen, setExpenseOpen] = useState(false);
-  const [settlementOpen, setSettlementOpen] = useState(false);
+
+  useEffect(() => {
+    if (tabParam === 'expenses' || tabParam === 'documents' || tabParam === 'itinerary') {
+      setTab(tabParam);
+    }
+  }, [tabParam]);
+
+  const selectTab = (next: 'itinerary' | 'expenses' | 'documents') => {
+    setTab(next);
+    setSearchParams(next === 'itinerary' ? {} : { tab: next }, { replace: true });
+  };
 
   const tripQuery = useQuery({
     queryKey: ['trip', id],
@@ -81,11 +92,6 @@ export const TripDetailPage = () => {
     queryKey: ['itineraries', id],
     queryFn: () => itineraryService.getItineraries(id),
     enabled: Number.isFinite(id),
-  });
-  const balancesQuery = useQuery({
-    queryKey: ['balances', id],
-    queryFn: () => expenseService.getBalances(id),
-    enabled: tab === 'expenses' && Number.isFinite(id),
   });
   const documentsQuery = useQuery({
     queryKey: ['documents', id],
@@ -236,12 +242,12 @@ export const TripDetailPage = () => {
         </div>
       </Card>
 
-      <div className="flex gap-1 rounded-xl bg-sand-100 p-1 w-fit">
+      <div className="flex gap-1 rounded-xl bg-sand-100 p-1 w-fit border border-navy-100">
         {(['itinerary', 'expenses', 'documents'] as const).map((name) => (
           <button
             key={name}
-            onClick={() => setTab(name)}
-            className={`px-4 py-2 rounded-lg text-sm font-semibold capitalize ${
+            onClick={() => selectTab(name)}
+            className={`px-4 py-2 rounded-lg text-sm font-semibold capitalize transition-colors ${
               tab === name
                 ? 'bg-white text-navy-900 shadow-sm'
                 : 'text-navy-500 hover:text-navy-800'
@@ -377,68 +383,15 @@ export const TripDetailPage = () => {
       )}
 
       {tab === 'expenses' && (
-        <Card>
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-            <div>
-              <h2 className="text-lg font-bold text-navy-900">Shared balances</h2>
-              <p className="text-xs text-navy-500">Balances calculated by the backend</p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {canEdit && (
-                <Button
-                  size="sm"
-                  leftIcon={<Receipt className="w-4 h-4" />}
-                  onClick={() => setExpenseOpen(true)}
-                >
-                  Add expense
-                </Button>
-              )}
-              <Button
-                size="sm"
-                variant="outline"
-                leftIcon={<ArrowRightLeft className="w-4 h-4" />}
-                onClick={() => setSettlementOpen(true)}
-              >
-                Record settlement
-              </Button>
-            </div>
-          </div>
-          {balancesQuery.isLoading ? (
-            <div className="h-32 rounded-xl bg-sand-100 animate-pulse" />
-          ) : balancesQuery.data?.length ? (
-            <div className="divide-y divide-navy-100">
-              {balancesQuery.data.map((balance) => (
-                <div key={balance.userId} className="py-3 flex items-center justify-between">
-                  <div>
-                    <p className="text-sm font-bold text-navy-900">{balance.fullName}</p>
-                    <p className="text-xs text-navy-500">
-                      Paid {formatCurrency(balance.totalPaid)} · Share{' '}
-                      {formatCurrency(balance.totalShare)}
-                    </p>
-                  </div>
-                  <span
-                    className={`text-sm font-extrabold ${
-                      balance.netBalance >= 0 ? 'text-teal-700' : 'text-rose-600'
-                    }`}
-                  >
-                    {formatCurrency(balance.netBalance)}
-                  </span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <EmptyState
-              icon={Wallet}
-              title="No balances"
-              description="Record an expense to start tracking shared balances."
-              action={
-                canEdit ? (
-                  <Button onClick={() => setExpenseOpen(true)}>Add expense</Button>
-                ) : undefined
-              }
-            />
-          )}
-        </Card>
+        <TripExpensesPanel
+          tripId={id}
+          tripTitle={trip.title}
+          members={members}
+          currentUserId={effectiveUserId}
+          isOwner={isOwner}
+          canEdit={canEdit}
+          onOpenAddExpense={() => setExpenseOpen(true)}
+        />
       )}
 
       {tab === 'documents' && (
@@ -552,13 +505,6 @@ export const TripDetailPage = () => {
         onClose={() => setExpenseOpen(false)}
         tripId={id}
         members={members}
-      />
-      <AddSettlementModal
-        isOpen={settlementOpen}
-        onClose={() => setSettlementOpen(false)}
-        tripId={id}
-        members={members}
-        currentUserId={effectiveUserId}
       />
 
       <ConfirmDialog

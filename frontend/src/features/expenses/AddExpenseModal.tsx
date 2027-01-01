@@ -118,6 +118,9 @@ export const AddExpenseModal = ({
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['balances', tripId] });
+      queryClient.invalidateQueries({ queryKey: ['balance-summary', tripId] });
+      queryClient.invalidateQueries({ queryKey: ['expenses', tripId] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
       toast.success('Expense recorded!');
       reset();
       onClose();
@@ -189,7 +192,7 @@ export const AddExpenseModal = ({
         </div>
 
         <Input
-          label="Total Amount (USD)"
+          label="Total Amount (INR ₹)"
           type="number"
           step="0.01"
           min="0.01"

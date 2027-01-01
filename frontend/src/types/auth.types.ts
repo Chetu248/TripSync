@@ -5,6 +5,15 @@ export interface LoginRequest {
   password: string;
 }
 
+export interface AuthConfigResponse {
+  googleOAuthEnabled: boolean;
+  googleClientId: string | null;
+}
+
+export interface GoogleOAuthRequest {
+  idToken: string;
+}
+
 export interface AuthResponse {
   accessToken: string;
   tokenType: string;

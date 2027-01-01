@@ -34,6 +34,8 @@ export interface TripMemberResponse {
   email: string;
   role: TripMemberRole;
   joinedAt: string;
+  avatarUrl?: string | null;
+  upiId?: string | null;
 }
 
 export interface UpdateMemberRoleRequest {

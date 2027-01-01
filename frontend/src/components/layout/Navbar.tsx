@@ -4,6 +4,7 @@ import { NotificationDropdown } from './NotificationDropdown';
 import { Menu, LogOut, User as UserIcon, Shield } from 'lucide-react';
 import { useNavigate, Link } from 'react-router-dom';
 import { Badge } from '../ui/Badge';
+import { Avatar } from '../ui/Avatar';
 
 export interface NavbarProps {
   onMenuClick: () => void;
@@ -58,9 +59,7 @@ export const Navbar = ({ onMenuClick }: NavbarProps) => {
               onClick={() => setUserMenuOpen(!userMenuOpen)}
               className="flex items-center gap-3 p-1.5 rounded-xl hover:bg-sand-200/70 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
             >
-              <div className="w-8 h-8 rounded-full bg-teal-700 text-white flex items-center justify-center font-bold text-xs shadow-sm">
-                {user?.fullName?.charAt(0).toUpperCase() || 'U'}
-              </div>
+              <Avatar name={user?.fullName} src={user?.avatarUrl} size="sm" />
               <div className="hidden md:flex flex-col text-left">
                 <span className="text-xs font-bold text-navy-900 leading-tight">
                   {user?.fullName || 'Traveler'}

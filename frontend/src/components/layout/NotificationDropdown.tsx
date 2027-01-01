@@ -1,9 +1,30 @@
 import { useState, useRef, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { notificationService } from '@/services/notification.service';
-import { Bell, CheckCheck, Compass } from 'lucide-react';
+import { NotificationType } from '@/types/notification.types';
+import { ArrowRightLeft, Bell, CheckCheck, Compass, MailOpen, Receipt } from 'lucide-react';
 import { formatDate } from '@/lib/formatters';
 import { useNavigate } from 'react-router-dom';
+
+function getNotificationIcon(type: NotificationType) {
+  switch (type) {
+    case 'INVITATION_RECEIVED':
+    case 'INVITATION_ACCEPTED':
+    case 'INVITATION_REJECTED':
+      return MailOpen;
+    case 'EXPENSE_ADDED':
+    case 'EXPENSE_UPDATED':
+      return Receipt;
+    case 'SETTLEMENT_REQUESTED':
+    case 'SETTLEMENT_CONFIRMED':
+    case 'SETTLEMENT_DISPUTED':
+    case 'SETTLEMENT_CANCELLED':
+    case 'PAYMENT_REMINDER':
+      return ArrowRightLeft;
+    default:
+      return Compass;
+  }
+}
 
 export const NotificationDropdown = () => {
   const [isOpen, setIsOpen] = useState(false);
@@ -11,14 +32,12 @@ export const NotificationDropdown = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  // Query notifications
   const { data: notifications = [] } = useQuery({
     queryKey: ['notifications'],
     queryFn: notificationService.getMyNotifications,
-    refetchInterval: 30000, // poll every 30s
+    refetchInterval: 20000,
   });
 
-  // Mark as read mutation
   const markReadMutation = useMutation({
     mutationFn: notificationService.markAsRead,
     onSuccess: () => {
@@ -26,9 +45,15 @@ export const NotificationDropdown = () => {
     },
   });
 
+  const markAllMutation = useMutation({
+    mutationFn: notificationService.markAllAsRead,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    },
+  });
+
   const unreadCount = notifications.filter((n) => !n.read).length;
 
-  // Close on outside click
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
@@ -39,13 +64,22 @@ export const NotificationDropdown = () => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const handleNotificationClick = (notificationId: number, tripId?: number, isRead?: boolean) => {
+  const handleNotificationClick = (
+    notificationId: number,
+    tripId?: number,
+    isRead?: boolean,
+    targetTab?: string | null
+  ) => {
     if (!isRead) {
       markReadMutation.mutate(notificationId);
     }
     if (tripId) {
       setIsOpen(false);
-      navigate(`/trips/${tripId}`);
+      navigate(
+        targetTab
+          ? `/trips/${tripId}?tab=${encodeURIComponent(targetTab)}`
+          : `/trips/${tripId}`
+      );
     }
   };
 
@@ -58,7 +92,7 @@ export const NotificationDropdown = () => {
       >
         <Bell className="w-5 h-5" />
         {unreadCount > 0 && (
-          <span className="absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded-full bg-teal-600 text-[10px] font-bold text-white ring-2 ring-white animate-scaleUp">
+          <span className="absolute top-1 right-1 flex h-4 min-w-[16px] px-1 items-center justify-center rounded-full bg-teal-600 text-[10px] font-bold text-white ring-2 ring-white animate-scaleUp">
             {unreadCount > 9 ? '9+' : unreadCount}
           </span>
         )}
@@ -75,56 +109,88 @@ export const NotificationDropdown = () => {
                 </span>
               )}
             </div>
+            {unreadCount > 0 && (
+              <button
+                onClick={() => markAllMutation.mutate()}
+                disabled={markAllMutation.isPending}
+                className="text-[11px] font-semibold text-teal-700 hover:text-teal-800 flex items-center gap-1"
+              >
+                <CheckCheck className="w-3.5 h-3.5" />
+                Mark all read
+              </button>
+            )}
           </div>
 
-          <div className="max-h-80 overflow-y-auto divide-y divide-navy-50">
+          <div className="max-h-80 overflow-y-auto divide-y divide-navy-50 scrollbar-thin">
             {notifications.length === 0 ? (
               <div className="p-8 text-center text-navy-400">
                 <Bell className="w-8 h-8 mx-auto mb-2 opacity-30" />
-                <p className="text-xs">No notifications yet</p>
+                <p className="text-xs font-medium">No notifications yet</p>
               </div>
             ) : (
-              notifications.map((n) => (
-                <div
-                  key={n.id}
-                  onClick={() => handleNotificationClick(n.id, n.tripId, n.read)}
-                  className={`p-3.5 hover:bg-sand-50 transition-colors cursor-pointer flex items-start gap-3 ${
-                    !n.read ? 'bg-teal-50/40' : ''
-                  }`}
-                >
+              notifications.slice(0, 12).map((n) => {
+                const Icon = getNotificationIcon(n.type);
+                return (
                   <div
-                    className={`p-2 rounded-xl shrink-0 mt-0.5 ${
-                      !n.read ? 'bg-teal-100 text-teal-800' : 'bg-sand-200 text-navy-600'
+                    key={n.id}
+                    onClick={() =>
+                      handleNotificationClick(n.id, n.tripId, n.read, n.targetTab)
+                    }
+                    className={`p-3.5 hover:bg-sand-50 transition-colors cursor-pointer flex items-start gap-3 ${
+                      !n.read ? 'bg-teal-50/40' : ''
                     }`}
                   >
-                    <Compass className="w-4 h-4" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-1">
-                      <p className="text-xs font-bold text-navy-900 truncate">{n.title}</p>
-                      <span className="text-[10px] text-navy-400 shrink-0">
-                        {formatDate(n.createdAt, 'MMM d, h:mm a')}
-                      </span>
-                    </div>
-                    <p className="text-xs text-navy-600 line-clamp-2 mt-0.5 leading-relaxed">
-                      {n.message}
-                    </p>
-                  </div>
-                  {!n.read && (
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        markReadMutation.mutate(n.id);
-                      }}
-                      title="Mark as read"
-                      className="text-navy-400 hover:text-teal-600 p-1 shrink-0"
+                    <div
+                      className={`p-2 rounded-xl shrink-0 mt-0.5 ${
+                        !n.read ? 'bg-teal-100 text-teal-800' : 'bg-sand-200 text-navy-600'
+                      }`}
                     >
-                      <CheckCheck className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              ))
+                      <Icon className="w-4 h-4" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-1">
+                        <p className="text-xs font-bold text-navy-900 truncate">{n.title}</p>
+                        <span className="text-[10px] text-navy-400 shrink-0">
+                          {formatDate(n.createdAt, 'MMM d, h:mm a')}
+                        </span>
+                      </div>
+                      <p className="text-xs text-navy-600 line-clamp-2 mt-0.5 leading-relaxed">
+                        {n.message}
+                      </p>
+                      {n.tripTitle && (
+                        <p className="text-[10px] font-semibold text-teal-700 mt-1 truncate">
+                          {n.tripTitle}
+                        </p>
+                      )}
+                    </div>
+                    {!n.read && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          markReadMutation.mutate(n.id);
+                        }}
+                        title="Mark as read"
+                        className="text-navy-400 hover:text-teal-600 p-1 shrink-0"
+                      >
+                        <CheckCheck className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })
             )}
+          </div>
+
+          <div className="border-t border-navy-100 pt-2 px-4 text-center">
+            <button
+              onClick={() => {
+                setIsOpen(false);
+                navigate('/notifications');
+              }}
+              className="text-xs font-bold text-teal-700 hover:text-teal-800 py-1"
+            >
+              View all notifications
+            </button>
           </div>
         </div>
       )}
