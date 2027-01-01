@@ -9,10 +9,11 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequiredArgsConstructor
-@RequestMapping("api/notifications")
+@RequestMapping("/api/notifications")
 public class TripNotificationController {
     private final TripNotificationService notificationService;
 
@@ -21,12 +22,22 @@ public class TripNotificationController {
         return notificationService.getMyNotifications(getEmail(authentication));
     }
 
-    @PatchMapping("/{notificationId}/read")
-    public NotificationResponse markAsRead(@PathVariable Long notificationId, Authentication authentication){
-        return notificationService.markAsRead(notificationId,getEmail(authentication));
+    @GetMapping("/unread-count")
+    public Map<String, Long> getUnreadCount(Authentication authentication) {
+        return Map.of("count", notificationService.getUnreadCount(getEmail(authentication)));
     }
 
-    private String  getEmail(Authentication authentication){
+    @PatchMapping("/{notificationId}/read")
+    public NotificationResponse markAsRead(@PathVariable Long notificationId, Authentication authentication){
+        return notificationService.markAsRead(notificationId, getEmail(authentication));
+    }
+
+    @PatchMapping("/read-all")
+    public Map<String, Integer> markAllAsRead(Authentication authentication) {
+        return Map.of("updated", notificationService.markAllAsRead(getEmail(authentication)));
+    }
+
+    private String getEmail(Authentication authentication){
         if (authentication==null||!authentication.isAuthenticated()){
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Authentication is required");
         }

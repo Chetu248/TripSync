@@ -1,5 +1,6 @@
 package com.tripsync.tripsync_backend.invitation.dto;
 
+import com.tripsync.tripsync_backend.invitation.entity.EmailDeliveryStatus;
 import com.tripsync.tripsync_backend.invitation.entity.InvitationStatus;
 import com.tripsync.tripsync_backend.trip.entity.TripMemberRole;
 
@@ -11,5 +12,9 @@ public record InvitationResponse(
         String inviteeEmail,
         TripMemberRole proposedRole,
         InvitationStatus status,
-        LocalDateTime expiresAt) {
+        LocalDateTime expiresAt,
+        EmailDeliveryStatus emailDeliveryStatus,
+        String emailError,
+        LocalDateTime lastSentAt
+) {
 }

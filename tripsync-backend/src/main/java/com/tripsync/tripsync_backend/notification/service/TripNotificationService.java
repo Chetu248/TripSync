@@ -24,13 +24,27 @@ public class TripNotificationService {
 
     @Transactional
     public void createNotification(User recipient, Trip trip, NotificationType type,
-                                   String  title, String message){
+                                   String title, String message) {
+        createNotification(recipient, trip, type, title, message, null, null);
+    }
+
+    @Transactional
+    public void createNotification(User recipient, Trip trip, NotificationType type,
+                                   String title, String message, String targetTab, String dedupeKey) {
+        if (recipient == null || trip == null) {
+            return;
+        }
+        if (dedupeKey != null && notificationRepository.existsByDedupeKey(dedupeKey)) {
+            return;
+        }
         TripNotification notification = new TripNotification();
         notification.setRecipient(recipient);
         notification.setTrip(trip);
         notification.setType(type);
         notification.setTitle(title);
         notification.setMessage(message);
+        notification.setTargetTab(targetTab);
+        notification.setDedupeKey(dedupeKey);
         notification.setRead(false);
         notificationRepository.save(notification);
     }
@@ -44,29 +58,43 @@ public class TripNotificationService {
                 .toList();
     }
 
-    @Transactional
-    public NotificationResponse markAsRead(Long notificationId,String  email){
+    @Transactional(readOnly = true)
+    public long getUnreadCount(String email) {
         User user = getUser(email);
-        TripNotification notification = notificationRepository.findByIdAndRecipient_Id(notificationId,user.getId())
-                .orElseThrow(()->
-                        new ResponseStatusException(HttpStatus.NOT_FOUND,"Notification not found"));
+        return notificationRepository.countByRecipient_IdAndReadFalse(user.getId());
+    }
+
+    @Transactional
+    public NotificationResponse markAsRead(Long notificationId, String email){
+        User user = getUser(email);
+        TripNotification notification = notificationRepository.findByIdAndRecipient_Id(notificationId, user.getId())
+                .orElseThrow(() ->
+                        new ResponseStatusException(HttpStatus.NOT_FOUND, "Notification not found"));
         notification.setRead(true);
         return toResponse(notificationRepository.save(notification));
     }
 
-    private  User getUser(String email){
-        return userRepository.findByEmail(email)
-                .orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"User not found"));
+    @Transactional
+    public int markAllAsRead(String email) {
+        User user = getUser(email);
+        return notificationRepository.markAllReadForRecipient(user.getId());
+    }
+
+    private User getUser(String email){
+        return userRepository.findByEmailIgnoreCase(email)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
     }
 
     private NotificationResponse toResponse(TripNotification notification){
         return new NotificationResponse(
                 notification.getId(),
                 notification.getTrip().getId(),
+                notification.getTrip().getTitle(),
                 notification.getType(),
                 notification.getTitle(),
                 notification.getMessage(),
                 notification.isRead(),
+                notification.getTargetTab(),
                 notification.getCreatedAt()
         );
     }

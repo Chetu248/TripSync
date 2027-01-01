@@ -7,7 +7,6 @@ import com.tripsync.tripsync_backend.user.entity.User;
 import jakarta.persistence.*;
 import lombok.*;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Getter
@@ -15,7 +14,10 @@ import java.time.LocalDateTime;
 @NoArgsConstructor
 @AllArgsConstructor
 @Entity
-@Table(name = "invitations")
+@Table(name = "invitations", indexes = {
+        @Index(name = "idx_invitations_trip_status", columnList = "trip_id, status"),
+        @Index(name = "idx_invitations_email_status", columnList = "invitee_email, status")
+})
 public class TripInvitation extends BaseEntity {
 
     @Id
@@ -46,4 +48,20 @@ public class TripInvitation extends BaseEntity {
 
     @Column(name="token_hash",unique = true,length = 64)
     private String tokenHash ;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "email_delivery_status", length = 24)
+    private EmailDeliveryStatus emailDeliveryStatus = EmailDeliveryStatus.NOT_CONFIGURED;
+
+    @Column(name = "provider_message_id", length = 120)
+    private String providerMessageId;
+
+    @Column(name = "last_email_error", length = 500)
+    private String lastEmailError;
+
+    @Column(name = "last_sent_at")
+    private LocalDateTime lastSentAt;
+
+    @Column(name = "send_count", nullable = false)
+    private int sendCount = 0;
 }

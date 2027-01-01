@@ -1,5 +1,6 @@
 package com.tripsync.tripsync_backend.invitation.service;
 
+import com.tripsync.tripsync_backend.invitation.dto.InvitationPreviewResponse;
 import com.tripsync.tripsync_backend.invitation.dto.InvitationResponse;
 import com.tripsync.tripsync_backend.invitation.dto.InviteMemberRequest;
 import com.tripsync.tripsync_backend.invitation.entity.InvitationStatus;
@@ -27,11 +28,15 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.Base64;
+import java.util.Comparator;
 import java.util.HexFormat;
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
 public class TripInvitationService {
+    private static final int RESEND_COOLDOWN_SECONDS = 60;
+
     private final TripInvitationRepository tripInvitationRepository;
     private final TripRepository tripRepository;
     private final TripMemberRepository tripMemberRepository;
@@ -54,21 +59,21 @@ public class TripInvitationService {
         if (trip.getOwner()==null||!trip.getOwner().getId().equals(inviter.getId())){
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Only the trip owner can invite members");
         }
-        String inviteeEmail = request.email().trim();
+        String inviteeEmail = request.email().trim().toLowerCase();
         if (inviteeEmail.equalsIgnoreCase(inviter.getEmail())){
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"You cannot invite yourself");
         }
         if (request.role()== TripMemberRole.OWNER){
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"OWNER role cannot be assigned through an invitation");
         }
-        User exstingUser = userRepository.findByEmail(inviteeEmail)
+        User existingUser = userRepository.findByEmailIgnoreCase(inviteeEmail)
                 .orElse(null);
-        if (exstingUser!=null&&tripMemberRepository.existsByTrip_IdAndUser_Id(tripId,exstingUser.getId())){
+        if (existingUser!=null&&tripMemberRepository.existsByTrip_IdAndUser_Id(tripId,existingUser.getId())){
             throw new ResponseStatusException(HttpStatus.CONFLICT,"User is already a member of this trip");
         }
         boolean pendingInvitation = tripInvitationRepository.existsByTrip_IdAndInviteeEmailIgnoreCaseAndStatus(tripId,inviteeEmail, InvitationStatus.PENDING);
         if (pendingInvitation){
-            throw new ResponseStatusException(HttpStatus.CONFLICT,"A pending invitation already exists for this email");
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"A pending invitation already exists for this email. You can resend or revoke it.");
         }
         String rawToken = generateToken();
         TripInvitation invitation = new TripInvitation();
@@ -79,26 +84,144 @@ public class TripInvitationService {
         invitation.setStatus(InvitationStatus.PENDING);
         invitation.setExpiresAt(LocalDateTime.now().plusHours(expirationHours));
         invitation.setTokenHash(hashToken(rawToken));
+
+        InvitationEmailService.EmailSendResult sendResult = emailService.sendInvitation(
+                inviteeEmail,
+                trip.getId(),
+                trip.getTitle(),
+                trip.getDestination(),
+                trip.getStartDate(),
+                trip.getEndDate(),
+                inviter.getFullName(),
+                rawToken
+        );
+        invitation.setEmailDeliveryStatus(sendResult.status());
+        invitation.setProviderMessageId(sendResult.providerMessageId());
+        invitation.setLastEmailError(sendResult.errorMessage());
+        invitation.setLastSentAt(LocalDateTime.now());
+        invitation.setSendCount(1);
+
         TripInvitation savedInvitation = tripInvitationRepository.save(invitation);
-        emailService.sendInvitation(inviteeEmail,trip.getTitle(),rawToken);
-        if (exstingUser!=null){
-            notificationService.createNotification(exstingUser,
+        if (existingUser!=null){
+            notificationService.createNotification(
+                    existingUser,
                     trip,
                     NotificationType.INVITATION_RECEIVED,
                     "New trip invitation",
-                    "You have been invited to join the trip: "+trip.getTitle());
+                    inviter.getFullName() + " invited you to join " + trip.getTitle()
+            );
         }
         return toResponse(savedInvitation);
     }
 
+    @Transactional(readOnly = true)
+    public List<InvitationResponse> listTripInvitations(Long tripId, String authenticatedEmail) {
+        User actor = getUser(authenticatedEmail);
+        Trip trip = tripRepository.findById(tripId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Trip not found."));
+        if (trip.getOwner() == null || !trip.getOwner().getId().equals(actor.getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the trip owner can view invitations");
+        }
+        return tripInvitationRepository.findByTripId(tripId).stream()
+                .sorted(Comparator.comparing(TripInvitation::getCreatedAt).reversed())
+                .map(this::toResponse)
+                .toList();
+    }
+
     @Transactional
-    public InvitationResponse acceptInvitation(String  token, String authenticatedEmail){
+    public InvitationResponse resendInvitation(Long tripId, Long invitationId, String authenticatedEmail) {
+        User actor = getUser(authenticatedEmail);
+        Trip trip = tripRepository.findById(tripId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Trip not found."));
+        if (trip.getOwner() == null || !trip.getOwner().getId().equals(actor.getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the trip owner can resend invitations");
+        }
+        TripInvitation invitation = tripInvitationRepository.findById(invitationId)
+                .filter(inv -> inv.getTrip().getId().equals(tripId))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Invitation not found"));
+        if (invitation.getStatus() != InvitationStatus.PENDING) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Only pending invitations can be resent");
+        }
+        if (invitation.getLastSentAt() != null
+                && invitation.getLastSentAt().plusSeconds(RESEND_COOLDOWN_SECONDS).isAfter(LocalDateTime.now())) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Please wait a minute before resending this invitation");
+        }
+
+        String rawToken = generateToken();
+        invitation.setTokenHash(hashToken(rawToken));
+        invitation.setExpiresAt(LocalDateTime.now().plusHours(expirationHours));
+
+        InvitationEmailService.EmailSendResult sendResult = emailService.sendInvitation(
+                invitation.getInviteeEmail(),
+                trip.getId(),
+                trip.getTitle(),
+                trip.getDestination(),
+                trip.getStartDate(),
+                trip.getEndDate(),
+                actor.getFullName(),
+                rawToken
+        );
+        invitation.setEmailDeliveryStatus(sendResult.status());
+        invitation.setProviderMessageId(sendResult.providerMessageId());
+        invitation.setLastEmailError(sendResult.errorMessage());
+        invitation.setLastSentAt(LocalDateTime.now());
+        invitation.setSendCount(invitation.getSendCount() + 1);
+        return toResponse(tripInvitationRepository.save(invitation));
+    }
+
+    @Transactional
+    public InvitationResponse revokeInvitation(Long tripId, Long invitationId, String authenticatedEmail) {
+        User actor = getUser(authenticatedEmail);
+        Trip trip = tripRepository.findById(tripId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Trip not found."));
+        if (trip.getOwner() == null || !trip.getOwner().getId().equals(actor.getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the trip owner can revoke invitations");
+        }
+        TripInvitation invitation = tripInvitationRepository.findById(invitationId)
+                .filter(inv -> inv.getTrip().getId().equals(tripId))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Invitation not found"));
+        if (invitation.getStatus() != InvitationStatus.PENDING) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Only pending invitations can be revoked");
+        }
+        invitation.setStatus(InvitationStatus.CANCELLED);
+        invitation.setTokenHash(null);
+        return toResponse(tripInvitationRepository.save(invitation));
+    }
+
+    @Transactional(readOnly = true)
+    public InvitationPreviewResponse previewInvitation(String token) {
+        TripInvitation invitation = getInvitationByToken(token);
+        boolean expired = !invitation.getExpiresAt().isAfter(LocalDateTime.now());
+        boolean actionable = invitation.getStatus() == InvitationStatus.PENDING && !expired;
+        return new InvitationPreviewResponse(
+                invitation.getTrip().getId(),
+                invitation.getTrip().getTitle(),
+                invitation.getInvitedBy().getFullName(),
+                maskEmail(invitation.getInviteeEmail()),
+                invitation.getProposedRole(),
+                invitation.getStatus(),
+                invitation.getExpiresAt(),
+                expired,
+                actionable
+        );
+    }
+
+    @Transactional
+    public InvitationResponse acceptInvitation(String token, String authenticatedEmail){
         User user = getUser(authenticatedEmail);
         TripInvitation invitation = getInvitationByToken(token);
-        validateInvitation(invitation,user);
+        if (!invitation.getInviteeEmail().equalsIgnoreCase(user.getEmail())){
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,"This invitation was sent to a different email address");
+        }
         Trip trip = invitation.getTrip();
+        if (invitation.getStatus() == InvitationStatus.ACCEPTED
+                && tripMemberRepository.existsByTrip_IdAndUser_Id(trip.getId(), user.getId())) {
+            return toResponse(invitation);
+        }
+        validateInvitation(invitation,user);
         if (tripMemberRepository.existsByTrip_IdAndUser_Id(trip.getId(),user.getId())){
-            throw new ResponseStatusException(HttpStatus.CONFLICT,"You are already a member of this trip");
+            invitation.setStatus(InvitationStatus.ACCEPTED);
+            return toResponse(tripInvitationRepository.save(invitation));
         }
         TripMember member = new TripMember();
         member.setTrip(trip);
@@ -113,13 +236,13 @@ public class TripInvitationService {
                 trip,
                 NotificationType.INVITATION_ACCEPTED,
                 "Invitation accepted",
-                user.getFullName() + " accepted the invitation for trip: "+trip.getTitle()
+                user.getFullName() + " joined " + trip.getTitle()
         );
         return toResponse(savedInvitation);
     }
 
     @Transactional
-    public InvitationResponse rejectInvitation(String  token, String authenticatedEmail){
+    public InvitationResponse rejectInvitation(String token, String authenticatedEmail){
         User user = getUser(authenticatedEmail);
         TripInvitation invitation = getInvitationByToken(token);
         validateInvitation(invitation,user);
@@ -131,28 +254,32 @@ public class TripInvitationService {
                 trip,
                 NotificationType.INVITATION_REJECTED,
                 "Invitation declined",
-                user.getFullName() + " declined the invitation for trip: "+trip.getTitle()
+                user.getFullName() + " declined the invitation to " + trip.getTitle()
         );
         return toResponse(savedInvitation);
     }
 
     private User getUser(String email){
-        return userRepository.findByEmail(email)
+        return userRepository.findByEmailIgnoreCase(email)
                 .orElseThrow(()->
                         new ResponseStatusException(HttpStatus.NOT_FOUND,"User not found"));
     }
+
     private TripInvitation getInvitationByToken(String token){
         if (token==null||token.isBlank()){
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invitation token is required"
-            );
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invitation token is required");
         }
-        String tokenHash = hashToken(token);
+        String tokenHash = hashToken(token.trim());
         return tripInvitationRepository.findByTokenHash(tokenHash).orElseThrow(()->
-                new ResponseStatusException(HttpStatus.NOT_FOUND,"Invalid invitation token"));
+                new ResponseStatusException(HttpStatus.NOT_FOUND,"This invitation link is invalid or has been revoked"));
     }
+
     private void validateInvitation(TripInvitation invitation,User user){
         if (!invitation.getInviteeEmail().equalsIgnoreCase(user.getEmail())){
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,"This invitation belongs to another email address");
+        }
+        if (invitation.getStatus() == InvitationStatus.CANCELLED) {
+            throw new ResponseStatusException(HttpStatus.GONE, "This invitation has been revoked");
         }
         if (invitation.getStatus()!=InvitationStatus.PENDING){
             throw new ResponseStatusException(HttpStatus.CONFLICT,"Invitation has already been processed");
@@ -160,6 +287,15 @@ public class TripInvitationService {
         if (!invitation.getExpiresAt().isAfter(LocalDateTime.now())){
             throw new ResponseStatusException(HttpStatus.GONE,"Invitation has expired");
         }
+    }
+
+    private String maskEmail(String email) {
+        if (email == null || !email.contains("@")) return "";
+        int at = email.indexOf('@');
+        String local = email.substring(0, at);
+        String domain = email.substring(at);
+        if (local.length() <= 2) return local.charAt(0) + "*" + domain;
+        return local.substring(0, 2) + "***" + domain;
     }
 
     private String generateToken(){
@@ -177,6 +313,7 @@ public class TripInvitationService {
             throw new IllegalStateException("SHA-256 algorithm is unavailable",exception);
         }
     }
+
     private InvitationResponse toResponse(TripInvitation invitation){
         return new InvitationResponse(
                 invitation.getId(),
@@ -184,7 +321,10 @@ public class TripInvitationService {
                 invitation.getInviteeEmail(),
                 invitation.getProposedRole(),
                 invitation.getStatus(),
-                invitation.getExpiresAt()
+                invitation.getExpiresAt(),
+                invitation.getEmailDeliveryStatus(),
+                invitation.getLastEmailError(),
+                invitation.getLastSentAt()
         );
     }
 }

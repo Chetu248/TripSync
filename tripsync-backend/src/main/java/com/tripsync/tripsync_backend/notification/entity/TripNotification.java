@@ -10,7 +10,10 @@ import lombok.*;
 @Getter
 @Setter
 @NoArgsConstructor
-@Table(name = "notifications")
+@Table(name = "notifications", indexes = {
+        @Index(name = "idx_notifications_recipient_read", columnList = "recipient_id, is_read"),
+        @Index(name = "idx_notifications_recipient_created", columnList = "recipient_id, created_at")
+})
 public class TripNotification extends BaseEntity {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -36,4 +39,10 @@ public class TripNotification extends BaseEntity {
 
     @Column(name = "is_read",nullable = false)
     private boolean read = false;
+
+    @Column(name = "target_tab", length = 40)
+    private String targetTab;
+
+    @Column(name = "dedupe_key", length = 120, unique = true)
+    private String dedupeKey;
 }
