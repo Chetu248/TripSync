@@ -25,8 +25,21 @@ public class User extends BaseEntity {
     @Column(nullable = false , length = 150 , unique = true)
     private String email ;
 
-    @Column(nullable = false , name = "password_hash" , length = 50)
+    @Column(name = "password_hash" , length = 255)
     private String passwordHash ;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "auth_provider", nullable = false, length = 20)
+    private AuthProvider authProvider = AuthProvider.LOCAL ;
+
+    @Column(name = "provider_id", length = 128, unique = true)
+    private String providerId ;
+
+    @Column(name = "avatar_url", length = 500)
+    private String avatarUrl ;
+
+    @Column(name = "upi_id", length = 100)
+    private String upiId ;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false,length = 20)

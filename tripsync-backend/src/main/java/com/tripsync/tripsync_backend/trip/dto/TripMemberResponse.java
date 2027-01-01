@@ -9,5 +9,7 @@ public record TripMemberResponse(
         String fullName ,
         String email ,
         TripMemberRole role ,
-        LocalDateTime joinedAt) {
+        LocalDateTime joinedAt,
+        String avatarUrl,
+        String upiId) {
 }

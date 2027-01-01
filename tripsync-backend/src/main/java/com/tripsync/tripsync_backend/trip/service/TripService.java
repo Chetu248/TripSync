@@ -102,7 +102,9 @@ public class TripService {
                         member.getUser().getFullName(),
                         member.getUser().getEmail(),
                         member.getRole(),
-                        member.getJoinedAt()
+                        member.getJoinedAt(),
+                        member.getUser().getAvatarUrl(),
+                        member.getUser().getUpiId()
                 )).toList();
     }
 
@@ -183,7 +185,9 @@ public class TripService {
                 member.getUser().getFullName(),
                 member.getUser().getEmail(),
                 member.getRole(),
-                member.getJoinedAt()
+                member.getJoinedAt(),
+                member.getUser().getAvatarUrl(),
+                member.getUser().getUpiId()
         );
     }
 

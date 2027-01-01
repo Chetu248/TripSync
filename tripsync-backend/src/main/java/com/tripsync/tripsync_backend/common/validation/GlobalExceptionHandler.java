@@ -92,4 +92,17 @@ public class GlobalExceptionHandler {
         );
         return ResponseEntity.status(status).body(response);
     }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<ApiErrorResponse> handleIllegalArgument(IllegalArgumentException exception, HttpServletRequest request){
+        ApiErrorResponse response = new ApiErrorResponse(
+                LocalDateTime.now(),
+                HttpStatus.BAD_REQUEST.value(),
+                "Bad Request",
+                exception.getMessage() != null ? exception.getMessage() : "Invalid request",
+                request.getRequestURI(),
+                Map.of()
+        );
+        return ResponseEntity.badRequest().body(response);
+    }
 }
